@@ -1,0 +1,11 @@
+# Django
+Django>=4.2,<5.1
+
+# Django REST Framework
+djangorestframework>=3.14
+
+# drf-tus - tus 協議實作
+drf-tus>=2.0.0
+
+# CORS 支援
+django-cors-headers>=4.0

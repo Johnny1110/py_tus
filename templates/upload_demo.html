@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>drf-tus 大檔案上傳測試</title>
+
+    <!-- Uppy CSS -->
+    <link href="https://releases.transloadit.com/uppy/v3.21.0/uppy.min.css" rel="stylesheet">
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans TC', sans-serif;
+            max-width: 1000px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+
+        h1 {
+            color: #333;
+            border-bottom: 2px solid #007bff;
+            padding-bottom: 10px;
+        }
+
+        .container {
+            background: white;
+            border-radius: 8px;
+            padding: 20px;
+            margin-bottom: 20px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+
+        h2 {
+            color: #444;
+            margin-top: 0;
+        }
+
+        .info-box {
+            background: #e7f3ff;
+            border-left: 4px solid #007bff;
+            padding: 15px;
+            margin-bottom: 20px;
+        }
+
+        .info-box h3 {
+            margin-top: 0;
+            color: #0056b3;
+        }
+
+        .info-box code {
+            background: #d4e9ff;
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-size: 0.9em;
+        }
+
+        #upload-area {
+            margin-bottom: 20px;
+        }
+
+        .status-message {
+            padding: 15px;
+            border-radius: 8px;
+            margin-top: 15px;
+            display: none;
+        }
+
+        .status-message.success {
+            background: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+            display: block;
+        }
+
+        .status-message.error {
+            background: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+            display: block;
+        }
+
+        .file-list {
+            margin-top: 20px;
+        }
+
+        .file-list table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        .file-list th,
+        .file-list td {
+            padding: 12px;
+            text-align: left;
+            border-bottom: 1px solid #ddd;
+        }
+
+        .file-list th {
+            background: #f8f9fa;
+            font-weight: 600;
+        }
+
+        .file-list tr:hover {
+            background: #f5f5f5;
+        }
+
+        .btn {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 14px;
+        }
+
+        .btn:hover {
+            background: #0056b3;
+        }
+
+        .btn-secondary {
+            background: #6c757d;
+        }
+
+        .btn-secondary:hover {
+            background: #545b62;
+        }
+
+        .config-info {
+            background: #fff3cd;
+            border: 1px solid #ffc107;
+            border-radius: 4px;
+            padding: 15px;
+            margin-bottom: 20px;
+        }
+
+        .config-info pre {
+            background: #f8f9fa;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+            margin: 10px 0 0 0;
+        }
+
+        .endpoint-display {
+            background: #333;
+            color: #0f0;
+            padding: 10px 15px;
+            border-radius: 4px;
+            font-family: monospace;
+            margin: 10px 0;
+        }
+    </style>
+</head>
+<body>
+    <h1>🚀 drf-tus 大檔案上傳測試</h1>
+
+    <div class="container">
+        <div class="info-box">
+            <h3>📋 測試說明</h3>
+            <ul>
+                <li><strong>協議</strong>：tus v1.0.0 resumable upload</li>
+                <li><strong>後端</strong>：Django + drf-tus</li>
+                <li><strong>前端</strong>：Uppy + @uppy/tus</li>
+                <li><strong>Chunk 大小</strong>：5MB</li>
+                <li><strong>支援功能</strong>：斷點續傳、進度顯示、暫停/繼續</li>
+            </ul>
+        </div>
+
+        <div class="config-info">
+            <strong>⚙️ tus 上傳端點：</strong>
+            <div class="endpoint-display" id="endpoint-display">
+                http://localhost:8000/api/upload/files/
+            </div>
+            <small>Uppy 會自動對這個端點發送 POST（建立上傳）、PATCH（上傳資料）、HEAD（查詢進度）請求</small>
+        </div>
+    </div>
+
+    <div class="container">
+        <h2>📤 上傳檔案</h2>
+        <div id="upload-area"></div>
+        <div id="status-message" class="status-message"></div>
+    </div>
+
+    <div class="container">
+        <h2>📁 已上傳的檔案</h2>
+        <button class="btn" onclick="refreshFileList()">🔄 重新整理</button>
+        <div class="file-list" id="file-list">
+            <p>載入中...</p>
+        </div>
+    </div>
+
+    <div class="container">
+        <h2>🔧 測試斷點續傳</h2>
+        <div class="info-box">
+            <h3>如何測試？</h3>
+            <ol>
+                <li>選擇一個大檔案（建議 >50MB）</li>
+                <li>開始上傳</li>
+                <li>上傳進行中時，點擊「暫停」按鈕</li>
+                <li>等幾秒後，點擊「繼續」按鈕</li>
+                <li>觀察：上傳會從暫停的位置繼續，而不是從頭開始</li>
+            </ol>
+            <p><strong>進階測試</strong>：關閉瀏覽器分頁，重新開啟後選擇同一個檔案，會自動從上次的進度繼續！</p>
+        </div>
+    </div>
+
+    <!-- Uppy JS -->
+    <script src="https://releases.transloadit.com/uppy/v3.21.0/uppy.min.js"></script>
+
+    <script>
+        // =================================================================
+        // 設定
+        // =================================================================
+
+        // 自動偵測目前的 host（方便在不同環境測試）
+        const API_BASE = window.location.origin;
+        const TUS_ENDPOINT = `${API_BASE}/api/upload/files/`;
+
+        // 更新顯示的端點
+        document.getElementById('endpoint-display').textContent = TUS_ENDPOINT;
+
+        // =================================================================
+        // Uppy 初始化
+        // =================================================================
+
+        const uppy = new Uppy.Uppy({
+            debug: true,  // 開發時開啟，可以在 console 看到詳細 log
+            autoProceed: false,  // 選完檔案後不自動上傳
+            restrictions: {
+                maxFileSize: 5 * 1024 * 1024 * 1024,  // 5GB
+                maxNumberOfFiles: 10,
+                // 允許所有檔案類型，你可以依需求限制
+                // allowedFileTypes: ['video/*', 'image/*', '.pdf', '.zip']
+            }
+        });
+
+        // Dashboard UI
+        uppy.use(Uppy.Dashboard, {
+            inline: true,
+            target: '#upload-area',
+            showProgressDetails: true,
+            proudlyDisplayPoweredByUppy: false,
+            height: 350,
+            note: '支援大檔案上傳，可斷點續傳',
+            locale: {
+                strings: {
+                    dropPasteFiles: '拖放檔案到這裡，或 %{browseFiles}',
+                    browseFiles: '選擇檔案',
+                    uploadComplete: '上傳完成',
+                    uploadPaused: '上傳暫停',
+                    resumeUpload: '繼續上傳',
+                    pauseUpload: '暫停上傳',
+                    cancelUpload: '取消上傳',
+                    retryUpload: '重試上傳',
+                    xFilesSelected: '已選擇 %{smart_count} 個檔案',
+                    uploadingXFiles: '正在上傳 %{smart_count} 個檔案',
+                    processingXFiles: '正在處理 %{smart_count} 個檔案',
+                    uploadXFiles: '上傳 %{smart_count} 個檔案',
+                    uploadXNewFiles: '上傳 %{smart_count} 個新檔案',
+                    upload: '上傳',
+                    complete: '完成',
+                    uploadFailed: '上傳失敗',
+                    paused: '已暫停',
+                    error: '錯誤',
+                    retry: '重試',
+                    cancel: '取消',
+                    done: '完成',
+                    filesUploadedOfTotal: '已上傳 %{complete} / %{smart_count} 個檔案',
+                    dataUploadedOfTotal: '已上傳 %{complete} / %{total}',
+                    xTimeLeft: '剩餘 %{time}',
+                    addMoreFiles: '新增更多檔案',
+                    save: '儲存',
+                    myDevice: '我的裝置',
+                }
+            }
+        });
+
+        // tus plugin - 核心！
+        uppy.use(Uppy.Tus, {
+            endpoint: TUS_ENDPOINT,
+
+            // Chunk 大小：5MB
+            // 這個值要比 Django 的 DATA_UPLOAD_MAX_MEMORY_SIZE 小
+            chunkSize: 5 * 1024 * 1024,
+
+            // 重試設定
+            retryDelays: [0, 1000, 3000, 5000, 10000],
+
+            // 續傳設定
+            storeFingerprintForResuming: true,  // 記住上傳進度
+            removeFingerprintOnSuccess: true,   // 成功後清除記錄
+
+            // 如果需要帶認證 token
+            // headers: {
+            //     'Authorization': 'Bearer your-token'
+            // },
+
+            // 允許同時上傳的檔案數
+            limit: 2,
+
+            // 上傳後的回調
+            onAfterResponse: (req, res) => {
+                const status = res.getStatus();
+                const offset = res.getHeader('Upload-Offset');
+                console.log(`Response: ${status}, Offset: ${offset}`);
+            },
+        });
+
+        // =================================================================
+        // Event Handlers
+        // =================================================================
+
+        // 上傳進度
+        uppy.on('upload-progress', (file, progress) => {
+            const percent = Math.round((progress.bytesUploaded / progress.bytesTotal) * 100);
+            console.log(`${file.name}: ${percent}% (${formatSize(progress.bytesUploaded)} / ${formatSize(progress.bytesTotal)})`);
+        });
+
+        // 單一檔案上傳成功
+        uppy.on('upload-success', (file, response) => {
+            console.log('Upload success:', file.name, response);
+            showStatus(`✅ ${file.name} 上傳成功！`, 'success');
+
+            // 重新整理檔案列表
+            setTimeout(refreshFileList, 1000);
+        });
+
+        // 上傳錯誤
+        uppy.on('upload-error', (file, error, response) => {
+            console.error('Upload error:', file.name, error, response);
+            showStatus(`❌ ${file.name} 上傳失敗：${error.message}`, 'error');
+        });
+
+        // 全部完成
+        uppy.on('complete', (result) => {
+            console.log('All uploads complete:', result);
+            if (result.successful.length > 0) {
+                showStatus(`🎉 已成功上傳 ${result.successful.length} 個檔案！`, 'success');
+                refreshFileList();
+            }
+            if (result.failed.length > 0) {
+                showStatus(`⚠️ ${result.failed.length} 個檔案上傳失敗`, 'error');
+            }
+        });
+
+        // 上傳開始
+        uppy.on('upload', (data) => {
+            console.log('Upload started:', data);
+        });
+
+        // =================================================================
+        // Helper Functions
+        // =================================================================
+
+        function showStatus(message, type) {
+            const el = document.getElementById('status-message');
+            el.textContent = message;
+            el.className = `status-message ${type}`;
+        }
+
+        function formatSize(bytes) {
+            if (bytes === 0) return '0 B';
+            const k = 1024;
+            const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
+            const i = Math.floor(Math.log(bytes) / Math.log(k));
+            return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+        }
+
+        function refreshFileList() {
+            const container = document.getElementById('file-list');
+            container.innerHTML = '<p>載入中...</p>';
+
+            fetch('/api/files/')
+                .then(response => response.json())
+                .then(data => {
+                    if (data.uploads.length === 0) {
+                        container.innerHTML = '<p>尚無上傳的檔案</p>';
+                        return;
+                    }
+
+                    let html = `
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>檔案名稱</th>
+                                    <th>大小</th>
+                                    <th>上傳時間</th>
+                                    <th>操作</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                    `;
+
+                    data.uploads.forEach(file => {
+                        const uploadTime = file.created
+                            ? new Date(file.created).toLocaleString('zh-TW')
+                            : '-';
+
+                        html += `
+                            <tr>
+                                <td>${escapeHtml(file.filename)}</td>
+                                <td>${file.size_readable}</td>
+                                <td>${uploadTime}</td>
+                                <td>
+                                    ${file.file_url
+                                        ? `<a href="${file.file_url}" class="btn btn-secondary" target="_blank">下載</a>`
+                                        : '-'
+                                    }
+                                </td>
+                            </tr>
+                        `;
+                    });
+
+                    html += '</tbody></table>';
+                    container.innerHTML = html;
+                })
+                .catch(error => {
+                    console.error('Error fetching files:', error);
+                    container.innerHTML = '<p style="color: red;">載入失敗</p>';
+                });
+        }
+
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        // =================================================================
+        // 初始化
+        // =================================================================
+
+        // 頁面載入時取得檔案列表
+        document.addEventListener('DOMContentLoaded', refreshFileList);
+    </script>
+</body>
+</html>
